@@ -1,0 +1,64 @@
+{
+  "name": "English",
+  "locale": "en_US",
+  "about": "English, translated directly from the original Chinese (dictionary keys are the Chinese text). PC Suite ships an official en_US locale; this adds everything the Chinese-ROM build hard-codes and the keys the en_US locale is missing.",
+  "codes": {
+    "zh_CN": "en_US",
+    "zh_CN_in": "en_US_in",
+    "zh-CN": "en-US",
+    "zh-cn": "en",
+    "zh": "en",
+    "vzh_rCN": "vus",
+    "en-US": "en-GB"
+  },
+  "formats": {},
+  "configIni": {
+    "LanguageID": "1033",
+    "LanguageTag": "en_US"
+  },
+  "vivoScreen": "en-US",
+  "localeSource": "dictionary",
+  "asars": {
+    "app.asar": {
+      "locales": [
+        {
+          "type": "webpack",
+          "from": "dist/electron/locales-zh_CN.js",
+          "to": "dist/electron/locales-en_US.js"
+        },
+        {
+          "type": "json",
+          "from": "dist/electron/locales/zh_CN/framework.json",
+          "to": "dist/electron/locales/en_US/framework.json"
+        },
+        {
+          "type": "tinymce",
+          "from": "dist/electron/static/tinymce/*/langs/zh_CN_in.js",
+          "base": "dist/electron/static/tinymce/*/langs/en_US.js",
+          "to": "dist/electron/static/tinymce/*/langs/en_US_in.js",
+          "code": "en_US_in"
+        }
+      ]
+    },
+    "vivoControl_app.asar": {
+      "locales": [
+        {
+          "type": "json",
+          "from": "dist/assets/lang/vzh_rCN.json",
+          "to": "dist/assets/lang/vus.json"
+        }
+      ]
+    },
+    "VClaw_app.asar": {
+      "locales": [
+        {
+          "type": "i18next-bundle",
+          "file": "dist/assets/index-*.js",
+          "anchor": "injectSupportedLanguageCodes(Object.keys(resources));",
+          "from": "zh_CN",
+          "to": "en_US"
+        }
+      ]
+    }
+  }
+}
