@@ -1,0 +1,8 @@
+# vivo program files - never commit (proprietary, hundreds of MB)
+/backup/
+build/
+*.asar
+*.exe
+
+# local tested edition of the project
+/build-tests/
