@@ -1,0 +1,40 @@
+{
+  "name": "Tiếng Việt",
+  "locale": "vi_VN",
+  "about": "Vietnamese, translated directly from the original Chinese (dictionary keys are the Chinese text). PC Suite ships an official vi_VN locale; its texts are pre-filled into the dictionary and reviewed against the Chinese, and everything the Chinese-ROM build hard-codes is added.",
+  "codes": {
+    "zh_CN": "vi_VN",
+    "zh_CN_in": "vi_VN_in",
+    "zh-CN": "vi-VN",
+    "zh-cn": "vi",
+    "zh": "vi",
+    "vzh_rCN": "vvi",
+    "en-US": "vi-VN"
+  },
+  "formats": {},
+  "configIni": { "LanguageID": "1066", "LanguageTag": "vi_VN" },
+  "vivoScreen": "vi-VN",
+  "localeSource": "dictionary",
+  "asars": {
+    "app.asar": {
+      "locales": [
+        { "type": "webpack", "from": "dist/electron/locales-zh_CN.js", "to": "dist/electron/locales-vi_VN.js" },
+        { "type": "json", "from": "dist/electron/locales/zh_CN/framework.json", "to": "dist/electron/locales/vi_VN/framework.json" },
+        { "type": "tinymce", "from": "dist/electron/static/tinymce/*/langs/zh_CN_in.js", "base": "dist/electron/static/tinymce/*/langs/vi_VN.js", "to": "dist/electron/static/tinymce/*/langs/vi_VN_in.js", "code": "vi_VN_in" }
+      ],
+      "sourceReplace": [
+        { "files": ["dist/electron/renderer.js", "dist/electron/child-window.js", "dist/electron/module-share-preview.js"], "find": "\"./vi.js\":1787,", "replace": "\"./vi_VN.js\":1787," }
+      ]
+    },
+    "vivoControl_app.asar": {
+      "locales": [
+        { "type": "json", "from": "dist/assets/lang/vzh_rCN.json", "to": "dist/assets/lang/vvi.json" }
+      ]
+    },
+    "VClaw_app.asar": {
+      "locales": [
+        { "type": "i18next-bundle", "file": "dist/assets/index-*.js", "anchor": "injectSupportedLanguageCodes(Object.keys(resources));", "from": "zh_CN", "to": "vi_VN" }
+      ]
+    }
+  }
+}
