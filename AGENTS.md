@@ -1,16 +1,22 @@
 # AGENTS.md — AiKu_PCSuite maintainer guide
 
-This document is the technical reference for anyone — AI assistant or human — who maintains or extends this project:
-updating the patches for a new vivo release, adding a language, or fixing a translation. Read it completely before
-changing anything. User-facing documentation lives in [README.md](README.md) / [README.vi.md](README.vi.md).
+The technical reference for anyone, AI assistant or human, who maintains this project: updating the patches for a new
+vivo release, adding a language, fixing a translation, or changing the install script. Read it completely before
+changing anything. User documentation lives in [README.md](README.md) / [README.vi.md](README.vi.md); the short rule
+sheet for Claude Code is [CLAUDE.md](CLAUDE.md).
 
-**The standard is the original Chinese.** Every language — English, Vietnamese and any future language — is translated
-directly from vivo's Chinese text. English is never an intermediary: no dictionary is keyed by English, no language is
-built from another language's build, and English is never shown to a translator as the meaning of a Chinese text.
+**What the project is.** vivo PC Suite (vivo办公套件) has two editions. Phones on vivo's Chinese ROM pair only with the
+Chinese edition, which ships in Chinese only. AiKu_PCSuite translates that Chinese edition and its companion apps
+(Remote PC, VClaw, Phone Mirroring, PC Mode) into English and Vietnamese without touching anything that pairing depends
+on.
+
+**The standard is the original Chinese.** Every language is translated directly from vivo's Chinese text. English is
+never an intermediary: no dictionary is keyed by English, no language is built from another language's build, and
+English is never shown to a translator as the meaning of a Chinese text.
 
 **Contents**
 1. [Ground rules](#1-ground-rules)
-2. [Environment](#2-environment)
+2. [Environment and the user's starting point](#2-environment-and-the-users-starting-point)
 3. [Repository layout](#3-repository-layout)
 4. [Architecture](#4-architecture)
 5. [How each component chooses its language](#5-how-each-component-chooses-its-language)
@@ -30,15 +36,36 @@ built from another language's build, and English is never shown to a translator 
 | **Never change `IS_EXPORT`** (`window.__buildConfig__.IS_EXPORT`, `resources/build-config.json`). | It selects the phone ecosystem; flipping it breaks the connection to Chinese-ROM phones. |
 | **Never translate** AI prompts sent to servers, AI keyword lists, compare keys, ids, event names, folder paths (`/DCIM/...`), log / telemetry strings, server error codes, test data, RRULE values (`WEEKLY`, `MO`), country codes. | These are data, not UI. Translating them breaks features. When unsure, leave the literal unmarked (it stays Chinese). |
 | **Translate from Chinese only.** Dictionaries are keyed by the original Chinese text; another language's dictionary, patch or build is never a source. | English as a pivot is what made the old Vietnamese drift from the Chinese meaning. |
+| **Say what it does, in plain words.** Every translation describes the function exactly as it works, feature names included (§7.5). | User decision for every language. |
 | **Never let a marker reach an installable patch or the screen.** | The invisible markers (U+FDD0 / U+FDD1 / U+FDD2) belong to the Chinese master only; `make-lang.js` fails when one is left. |
-| **Never commit vivo files** (`/backup/`, `build/`, `*.asar`, `*.exe`) or `/build-tests/`. | Proprietary, hundreds of MB (`app.asar` ~348 MB, `VClaw_app.asar` ~207 MB exceed GitHub's 100 MB limit); already git-ignored. Users and E2E tests generate `backup\v<version>\` and `build\` locally. |
+| **Never commit vivo files** (`/backup/`, `build/`, `*.asar`, `*.exe`) or `/build-tests/`. | Proprietary and large (`app.asar` ~348 MB, `VClaw_app.asar` ~207 MB, over GitHub's 100 MB file limit). `.gitignore` already excludes them; users and the E2E tests create `backup\v<version>\` and `build\` locally. |
 | **Keep `Translate-PCSuite.ps1` in UTF-8 with a BOM and the `.cmd` files in UTF-8 without a BOM (non-ASCII only after `chcp 65001`).** | Windows PowerShell 5.1 reads a BOM-less script with the ANSI code page; cmd reads a batch file with the console code page, and a BOM breaks its first line. |
 | **Every edited JavaScript file must stay valid.** | All tools syntax-check their output (`tools/jscheck.js`); a file that fails is left untranslated so the app still starts. |
+| **Ask before installing.** Installing needs one UAC approval and closes the user's running vivo apps; `-BuildOnly` needs neither. | The user may be in the middle of using PC Suite or a phone connection. |
 
-## 2. Environment
+## 2. Environment and the user's starting point
 
-- Windows 10/11 with vivo PC Suite (Chinese-ROM build) in `C:\Program Files (x86)\pcsuite`. VClaw, if installed, is in
-  `...\pcsuite\VClaw`; Phone Mirroring and PC Mode are in `...\pcsuite\vivoScreen`.
+### What the user has before running the script
+
+The script only translates what is already installed, and it backs up the files it finds the first time. The README
+therefore asks users to do this first, in this order:
+
+1. Download PC Suite from vivo's official site, [pc.vivo.com](https://pc.vivo.com/) (button **下载Windows版**), and install
+   it, by default in `C:\Program Files (x86)\pcsuite`.
+2. Open PC Suite and sign in with the vivo account used on the phone (the sign-in screen is Chinese at this point).
+3. Connect the phone once and check that it works, so a later problem can be told apart from a translation problem.
+4. Install VClaw and open it once if they use it. Anything installed after the script ran stays Chinese until the
+   script runs again.
+
+Consequences for maintainers: the first backup must be taken from an untranslated install (the script refuses to back
+up translated files, §4 Backups); the fix for "already translated but no backup" is a reinstall from pc.vivo.com; and the
+vivo account page and other server content stay Chinese (§9).
+
+### Machine and tools
+
+- Windows 10/11 with PC Suite in `C:\Program Files (x86)\pcsuite` (`-InstallDir` for another folder; other folders are
+  also detected). VClaw, if installed, is in `...\pcsuite\VClaw`; Phone Mirroring and PC Mode are in
+  `...\pcsuite\vivoScreen`.
 - No Node.js installation is needed: PC Suite's Electron binary runs the tools.
   ```powershell
   $env:ELECTRON_RUN_AS_NODE=1; & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tools\<tool>.js <args>
@@ -48,19 +75,40 @@ built from another language's build, and English is never shown to a translator 
   (`node_modules/terser/node_modules/acorn`).
 - Installing needs administrator rights (one UAC prompt); building (`-BuildOnly`) does not.
 
+### The install script
+
+`Translate-PCSuite.ps1` (project root) does, in order: show a key-press menu if neither `-Language` nor `-Restore` is
+given (`[1]` Tiếng Việt, `[2]` English, `[3]` Restore original); find PC Suite; close PC Suite, Remote PC, Phone
+Mirroring, PC Mode, VClaw and `pc_toast` and check that they exited; back up the originals (§4); build from
+`patches\<language>\`; install; set `config.ini`; restart PC Suite. Output goes to the console only; no log file is
+written.
+
+| Option | Effect |
+|---|---|
+| `-Language <xx_YY>` | Skip the menu and install that language (any `patches\<locale>` with a `language.json`). |
+| `-Restore` | Put the backed-up original files back. |
+| `-BuildOnly` | Build into `build\<language>\` only: no install, no UAC, running apps untouched. Still creates the backup. |
+| `-InstallDir <path>` / `-BackupDir <path>` | Custom PC Suite folder / custom backup folder. |
+| `-NoPause` | Do not wait for a key at the end (tests, automation). |
+| `-UserAppData <path>` | Folder that holds `pcsuite\config.ini` (default `%APPDATA%`). The script passes it on when it restarts itself as administrator, so the signed-in user's `config.ini` is changed, not the administrator's. |
+
+Each component prints one result line, e.g. `PC Suite ...... <N> changes applied, 0 not found`. The run ends with
+`Finished.` or `Finished with errors - see the messages above`.
+
 ## 3. Repository layout
 
 | Path | Purpose |
 |---|---|
-| `Translate-PCSuite.ps1` | End-user script: locate the install → back up originals → build from patches → install → set `config.ini` → restart. Lives in the project root, which is also the root it resolves. |
-| `Translate-PCSuite.cmd`, `script/1. English.cmd`, `script/2. Tiếng Việt.cmd`, `script/3. Restore original (Chinese).cmd` | Double-click launchers: interactive menu (`Translate-PCSuite.cmd`, project root, UTF-8 with `chcp 65001`) and direct shortcuts in `script/` that call it (CRLF). |
-| `patches/zh_CN/*.patch.json` | **Chinese master** — hand-made: original → *marked Chinese* + language-neutral code edits (§6.1). No `language.json`, so the script never offers it. Edit only with `tools/edit-master.js`. |
-| `patches/<locale>/*.patch.json` | Generated patches for every language, en_US included (do not edit by hand). |
-| `patches/<locale>/language.json` | Copy of the language metadata, read by the script (`name`, `locale`, `configIni`, `vivoScreen`). |
+| `Translate-PCSuite.ps1` | End-user script (§2). Lives in the project root, which is also the root it resolves. |
+| `Translate-PCSuite.cmd` | Double-click menu (`[1]` Tiếng Việt, `[2]` English, `[3]` Restore, `[Q]` Quit); asks for administrator rights and calls the `.ps1`. UTF-8 without BOM, `chcp 65001`, CRLF. |
+| `script/1. English.cmd`, `script/2. Tiếng Việt.cmd`, `script/3. Restore original (Chinese).cmd` | One-click shortcuts that call `..\Translate-PCSuite.cmd` with `-Language` / `-Restore`. |
+| `patches/zh_CN/*.patch.json` | **Chinese master**, made by hand: original → *marked Chinese* + language-neutral code edits (§6.1). No `language.json`, so the script never offers it. Edit only with `tools/edit-master.js`. |
+| `patches/<locale>/*.patch.json` | Generated installable patches for every language, en_US included. Never edit by hand. |
+| `patches/<locale>/language.json` | Copy of the language metadata read by the script (`name`, `locale`, `configIni`, `vivoScreen`). |
 | `translations/<locale>/strings.json` | Dictionary keyed by the original Chinese text → target language (§6.2). The only file translators edit. |
 | `translations/<locale>/language.json` | Language codes, formats, locale completion, vendor file names (§6.5). |
-| `translations/zh_CN/strings.json` | Generated side-by-side overview `{ "<Chinese>": { "en_US": "…", "vi_VN": "…" } }` made from the dictionaries by `tools/make-zh.js`. No `language.json`, so it is never built or installed. Reference only — never a translation source. |
-| `img/<zh_CN\|en_US\|vi_VN>/<screen>_<locale>.jpeg` | Screenshots for the README galleries: the same 27 screens per language, same crop and blur (e.g. `PC_Suite_Home_vi_VN.jpeg`, `Remote_PC_Setting_en_US.jpeg`). |
+| `translations/zh_CN/strings.json` | Generated side-by-side overview `{ "<Chinese>": { "en_US": "…", "vi_VN": "…" } }` written by `tools/make-zh.js`. No `language.json`, so it is never built or installed. Reference only, never a translation source. |
+| `img/<zh_CN\|en_US\|vi_VN>/<screen>_<locale>.jpeg` | README gallery screenshots: the same 27 screens per language, same crop and blur (e.g. `PC_Suite_Home_vi_VN.jpeg`, `Remote_PC_Setting_en_US.jpeg`). |
 | `tools/archives.js` | The list of patched archives (name, patch file, install path, check mode). |
 | `tools/asar.js` | Read and repack `.asar` archives (keeps file order, recomputes SHA-256 integrity, 4 MB blocks). |
 | `tools/patcher.js` | Apply a patch: exact by offset when the file hash matches, otherwise each hunk is located by its context. |
@@ -68,25 +116,33 @@ built from another language's build, and English is never shown to a translator 
 | `tools/edit-master.js` | Apply a JSON list of edits (find/replace/count, plus `mark`) to the Chinese master and regenerate its patch. |
 | `tools/render.js` | Marker renderer: finds the marked units of a JS/HTML file and renders them through a dictionary in the original code shape. |
 | `tools/lang.js` | `extract` the keys of the marked build into a dictionary; `build` one language from the marked build (render + locale fill + `sourceReplace`). |
-| `tools/make-lang.js` | Full pipeline for one locale (every locale, en_US included): master build → extract → build → mkpatch → copy `language.json`. |
+| `tools/make-lang.js` | Full pipeline for one locale (every locale, en_US included): master build → extract → build → mkpatch → copy `language.json`. The last two steps run only when the build has no errors, so `patches/<locale>/` is never overwritten with a broken patch. |
 | `tools/make-zh.js` | Writes the `translations/zh_CN/strings.json` overview. |
 | `tools/scan-cjk.js` | Chinese left in the builds; `--candidates` lists unmarked Chinese literals after a vivo update. |
 | `tools/scan-cloud.js` | Texts of the cached vivo cloud pages that the `webviewPreload.js` translator does not know yet (§5, §7.6). |
 | `tools/audit-vi.js` | Static audit of the Vietnamese dictionary (Chinese left, placeholders, empty values, glossary slips, length). |
 | `tools/i18next-bundle.js` | Reads the i18next resources bundled into a Vite build (VClaw). |
-| `tools/jscheck.js` | Syntax check: `vm.Script` for classic scripts, acorn (`sourceType: module`) for ES modules. |
+| `tools/jscheck.js` | Syntax check: `vm.Script` for classic scripts, acorn (`sourceType: module`) for ES modules (`import` / `export`, `import.meta`, top-level `await`). |
 | `tools/check.js` | Prints `original` / `translated` for an archive (`check.js <asar> [vclaw]`). |
 | `tools/compare.js` | Compares the contents of two archives (ignores layout) and verifies integrity. |
 | `tools/util.js` | Shared helpers (backup lookup, acorn loader, running a tool with PC Suite's engine). |
-| `tests/` | Test runner `run.js` and the suites (§8). |
-| `README.md`, `README.vi.md` | User documentation in English and Vietnamese. The two files are one document in two languages: same sections in the same order, same tables, same screenshot gallery (each language shows its own `img/<locale>/` set), and they link only to each other. Written in plain, natural wording for end users; technical detail stays in this file. |
-| `AGENTS.md`, `CLAUDE.md` | This maintainer guide, and the short rule sheet for Claude Code that points here. |
+| `tests/` | Runner `run.js`, shared `helpers.js` and the suites (§8). |
+| `README.md`, `README.vi.md` | User documentation, English and Vietnamese: one document in two languages (§7.7). |
+| `AGENTS.md`, `CLAUDE.md` | This guide, and the short rule sheet for Claude Code that points here. |
 | `LICENSE` | MIT license. |
+| `.gitattributes` | CRLF for `*.cmd` and `*.ps1`; marks `*.patch.json` as generated. |
 
-Local working folders (all lower-case; `tools/util.js` and the tests use these exact names; all git-ignored):
-`backup\v<PC Suite version>\` in the main folder (originals, created by the script; a copy in
-`build-tests\<name>\` uses the main folder's), `build\` (`build\zh_CN\` marked Chinese archives, `build\<locale>\`
-translated archives, `build\catalog-<locale>.json`, `build\candidates.json`), `build-tests\`. No log file is written.
+Local working folders, all lower-case and git-ignored (`tools/util.js`, the script and the tests use these exact names):
+
+| Folder | Contents | Created by |
+|---|---|---|
+| `backup\v<PC Suite version>\` | vivo's original `app.asar`, `vivoControl_app.asar`, `VClaw_app.asar`, `vivoScreen.exe`, `PCMode.exe`, `config.ini`. The only input that cannot be regenerated from the repository. A project copy in `build-tests\<name>\` uses the main folder's. | `Translate-PCSuite.ps1` (any run, `-BuildOnly` included) |
+| `build\zh_CN\` | Marked Chinese archives plus `<archive>.sha` cache stamps. Needed by `make-lang.js` and the E2E tests. | `make-lang.js`, `edit-master.js` |
+| `build\<locale>\` | Translated archives and exes, copied into PC Suite on install (~600 MB per language). | `make-lang.js`, the script |
+| `build\catalog-<locale>.json`, `build\candidates.json`, `build\cloud-candidates.json` | Translation context, unmarked-literal and cloud-page suggestions. | `lang.js extract`, `scan-cjk.js`, `scan-cloud.js` |
+| `build-tests\` | Temporary project copies for tests. | tests |
+
+Everything in `build\` can be deleted and rebuilt as long as `backup\` exists.
 
 ## 4. Architecture
 
@@ -131,17 +187,21 @@ Each hunk stores its offset, the original text, the new text and 60 characters o
 
 ### Backups
 
-`Translate-PCSuite.ps1` backs up the originals once per PC Suite version into `backup\v<version>\` of the main
-folder (`app.asar`, `vivoControl_app.asar`, `vivoScreen.exe`, `PCMode.exe`, `config.ini`) and always builds from those
-originals. It refuses to back up files that are already translated (`check.js`). VClaw is updated independently of PC
-Suite, so its archive is backed up **every time the installed copy is an original** (new VClaw release ⇒ fresh backup).
-If the installed VClaw is translated and the current version folder has no copy (PC Suite was updated, VClaw was
-not), the newest original `VClaw_app.asar` from an older `backup\v*\` folder is copied in. Restore copies every
-backed-up file back, PC Mode included, except that a VClaw that is already an original is left alone (it may be a
-newer release than the backup); `config.ini` gets back only its `LanguageID` / `LanguageTag`. A result line ending
-in `N files missing: ...` means patched files no longer exist in that version (renamed bundles): treat it like
-`not found`. A `-BuildOnly` run also creates the backup (reading
-`Program Files` needs no administrator rights).
+`Translate-PCSuite.ps1` backs up the originals once per PC Suite version into `backup\v<version>\` of the main folder
+(`app.asar`, `vivoControl_app.asar`, `vivoScreen.exe`, `PCMode.exe`, `config.ini`) and always builds from those
+originals. It refuses to back up files that are already translated (`check.js`); the user then has to reinstall PC Suite
+from pc.vivo.com. This also holds for a partial backup: when `app.asar` is translated, the script copies nothing into
+the backup, even if only another file (say `PCMode.exe`) is missing there, and stops with the names of the missing
+files, because the installed copies may be translated too. VClaw is updated independently of PC Suite, so its archive is backed up **every time the installed
+copy is an original** (new VClaw release ⇒ fresh backup). If the installed VClaw is translated and the current version
+folder has no copy (PC Suite was updated, VClaw was not), the newest original `VClaw_app.asar` from an older
+`backup\v*\` folder is copied in.
+
+Restore copies every backed-up file back, PC Mode included, except that a VClaw that is already an original is left
+alone (it may be a newer release than the backup); `config.ini` gets back only its `LanguageID` / `LanguageTag`. A
+result line ending in `N files missing: ...` means patched files no longer exist in that version (renamed bundles):
+treat it like `not found`. A `-BuildOnly` run also creates the backup (reading `Program Files` needs no administrator
+rights).
 
 ## 5. How each component chooses its language
 
@@ -172,6 +232,7 @@ The Home cards and sidebar entries Contacts (联系人), Browser (浏览器), Sp
 Find device (查找设备) carry `isPageYun:!0`: `main.js → createCloudWindow` opens a child window whose `<webview>` loads
 `yun.vivo.com.cn/<page>` with `dist/electron/webviewPreload.js` as preload (`163.js → preloadUrl`). The text comes from
 vivo's website, not from the archive; the site has no locales of its own (it receives `commonData.lang` and ignores it).
+These pages need the signed-in vivo account.
 
 The master therefore adds a language-neutral translator at the start of module 5 of `webviewPreload.js`:
 - A table of rows `["<Chinese>", "﷐<Chinese>"]`: the first literal is the unmarked lookup key, the second a marked UI
@@ -243,7 +304,7 @@ Marker grammar (Unicode non-characters that occur in no original file):
 
 | Marker | Where | Meaning |
 |---|---|---|
-| `\uFDD0` MARK | start of a string literal, or of a template literal's first quasi | **UI unit**. If the literal is an operand of a sentence root — a `+` chain or a `"…".concat()` chain — the whole sentence is the unit; a marked template literal is one unit. Up to two Chinese ternaries inside a sentence (`(a?"明":"昨")+"天"`) are split into whole-sentence variants. |
+| `\uFDD0` MARK | start of a string literal, or of a template literal's first quasi | **UI unit**. If the literal is an operand of a sentence root — a `+` chain or a `"…".concat()` chain — the whole sentence is the unit; a marked template literal is one unit. Up to two Chinese ternaries inside a sentence (`(a?"明":"昨")+"天"`) are split into whole-sentence variants. With three or more, the markers in the ternaries are not rendered: the build reports `marker left in output` and the file stays untranslated, so mark such a sentence's ternaries as separate units (`ATOM`) instead. |
 | `\uFDD2` ATOM | instead of MARK | this literal alone, never expanded into a sentence |
 | `\uFDD1<tag>` TAG | end of a literal | role tag: the key becomes `<text>@@<tag>` (`@@r2`, `@@r3` … for a second rendering of the same Chinese; `@@fmt` for date patterns) |
 
@@ -296,8 +357,8 @@ Marker grammar (Unicode non-characters that occur in no original file):
 The report (one JSON line per archive): `files`, `units`, `localeValues`, `untranslated` (+ sample), `revertedFiles`,
 `markersLeft`, `placeholderMismatches`, `keysNotInOriginal` (every used key without Chinese — `en:`, `@@fmt` — must occur
 verbatim in the original file; catches English leaking into keys), `localeMissing` (+ sample: Chinese locale paths
-without a translation), `sourceReplace`. `make-lang.js` exits with an error when `markersLeft` or `keysNotInOriginal`
-is not 0.
+without a translation), `sourceReplace`. `make-lang.js` exits with an error, without writing `patches/<locale>/`, when
+`markersLeft` or `keysNotInOriginal` is not 0 or a `localeFixes` path matches nothing.
 
 ### 6.4 `lang.js extract`: the dictionary and the catalog
 
@@ -306,10 +367,10 @@ marked build plus every Chinese text of the zh_CN locale files, keeps existing v
 **pre-filled with vivo's official text for that language** (the value at the same path in vivo's target-language
 locale, written by vivo from Chinese) when it keeps the Chinese placeholders; otherwise it gets `""`. Obsolete keys are
 reported (`--prune` drops them; `make-lang.js --prune` refuses to run unless every archive is in the backup folder,
-because the keys of a missing archive would look obsolete). It also writes `build\catalog-<locale>.json`: per key the number of occurrences, up to
-six locations (`archive:file` or `archive:file#path`), the neighbouring source text, and vivo's official translation
-where vivo ships one. The report: `keys`, `translated`, `prefilledFromVivo`, `untranslated`, `obsolete`,
-`placeholderMismatches`.
+because the keys of a missing archive would look obsolete). It also writes `build\catalog-<locale>.json`: per key the
+number of occurrences, up to six locations (`archive:file` or `archive:file#path`), the neighbouring source text, and
+vivo's official translation where vivo ships one. The report: `keys`, `translated`, `prefilledFromVivo`,
+`untranslated`, `obsolete`, `placeholderMismatches`.
 
 ### 6.5 `language.json` reference
 
@@ -376,9 +437,9 @@ Only for vendor file names that a code mapping cannot express:
 
 ### 7.1 A new PC Suite version
 
-1. Run `Translate-PCSuite.ps1 -Language en_US -BuildOnly -NoPause` once (no administrator rights needed). It backs
-   up the new originals to `backup\v<new version>\` and shows how the installable patches fare
-   (`N changes applied, M not found`).
+1. Install the new version from pc.vivo.com over a clean (untranslated) install, sign in, then run
+   `Translate-PCSuite.ps1 -Language en_US -BuildOnly -NoPause` once (no administrator rights needed). It backs up the new
+   originals to `backup\v<new version>\` and shows how the installable patches fare (`N changes applied, M not found`).
 2. `make-lang.js en_US`. Step 1 applies the master by context and reports skipped hunks, `missingFiles` and
    `revertedFiles` (`WARNING: the master did not apply cleanly`, repeated on every run until it is repaired). Repair the
    master for each one (§7.3): find the new code, write edits, regenerate. `edit-master.js` refuses to save while the
@@ -392,7 +453,7 @@ Only for vendor file names that a code mapping cannot express:
 4. Re-check every "forced zh_CN" spot (§5) — new code may add more; mark them as codes.
 5. For every language: `make-lang.js <locale> --extract-only` → translate the new `""` keys from the Chinese (§7.5) →
    `make-lang.js <locale>`. Then `make-zh.js`.
-6. Verify (§8).
+6. Update the version badges, the reference numbers in §8 and the README text (§7.7). Verify (§8).
 
 ### 7.2 A new VClaw version
 
@@ -450,9 +511,11 @@ tools\edit-master.js app.asar edits.json              # write build\zh_CN\app.as
 4. Translate **from the Chinese keys only** (§7.5). Other languages' dictionaries and the `translations/zh_CN` overview
    are not a source.
 5. `make-lang.js <xx_YY>`, then `make-zh.js`.
-6. Add a launcher `script\N. <Language>.cmd` (copy an existing one; UTF-8 without a BOM, CRLF; `-Language <xx_YY>`) and a
-   README row. The PowerShell menu lists every `patches\<locale>` with a `language.json` automatically; the menu inside
+6. Add a launcher `script\N. <Language>.cmd` (copy an existing one; UTF-8 without a BOM, CRLF; `-Language <xx_YY>`).
+   The PowerShell menu lists every `patches\<locale>` with a `language.json` automatically; the menu inside
    `Translate-PCSuite.cmd` is fixed (1 / 2 / 3) and needs a new line if the language should appear there.
+7. Add the language to both READMEs (badge, "What gets translated" table, launcher table) and, if wanted, a 27-screen
+   set in `img/<xx_YY>/` (§7.7).
 
 ### 7.5 Translating `strings.json`
 
@@ -460,9 +523,9 @@ tools\edit-master.js app.asar edits.json              # write build\zh_CN\app.as
   feature names included: a marketing or opaque name becomes a name that says what the feature does (键鼠协同 →
   "Keyboard & mouse sharing" / "Dùng chung bàn phím và chuột"; brands such as vivo, BlueLM, EasyShare stay). Use
   everyday words, no filler, no roundabout or formal phrasing. The Chinese decides the meaning; the wording is what a
-  well-localised app in that language shows for the same role. Decide the role first (button, title,
-  status, toast/error, confirm question, empty state, placeholder, guide), then write the shortest unambiguous text for
-  it. Never drop or invent a fact, condition, number, warning or step. Vietnamese patterns: buttons are a short verb
+  well-localised app in that language shows for the same role. Decide the role first (button, title, status,
+  toast/error, confirm question, empty state, placeholder, guide), then write the shortest unambiguous text for it.
+  Never drop or invent a fact, condition, number, warning or step. Vietnamese patterns: buttons are a short verb
   (去登录 → Đăng nhập, no "Hãy"/"Vui lòng"); success "Đã …" (删除成功 → Đã xóa); failure "Không … được" plus the fix
   (删除失败，请稍后再试 → Không xóa được. Thử lại sau.); confirm questions ask the action (确定删除该笔记吗？ → Xóa ghi chú
   này?); empty states "Chưa có …"; progress "Đang …". A value that is already short and functional stays.
@@ -483,40 +546,71 @@ tools\edit-master.js app.asar edits.json              # write build\zh_CN\app.as
   city names, SQL, file names, language codes.
 - **Terminology rule.** The meaning of the Chinese decides. vivo's official text is used only when it is plain and says
   what the feature does; otherwise the descriptive name wins (键鼠协同: not vivo's "Infinite collaboration" /
-  "Cộng tác không giới hạn"). The shared feature glossary (English / Vietnamese): 键鼠协同 Keyboard & mouse sharing /
-  Dùng chung bàn phím và chuột, 验证码接力 Verification code sync / Đồng bộ mã xác minh, 多设备互联 Multi-device connection /
-  Kết nối nhiều thiết bị, 跨设备使用 Cross-device features / Dùng giữa các thiết bị, 手机投屏 Phone mirroring / Phản chiếu
-  điện thoại, 远程电脑 Remote PC / Điều khiển máy tính từ xa, 云连接 Cloud connection / Kết nối qua đám mây, 摄像头共享
-  Camera sharing / Dùng chung camera, 转文本 Transcribe / Chuyển thành văn bản, 智能命名 Auto-name / Tự đặt tên;
-  the “…接力” features follow one pattern: 图片接力 Photo sync / Đồng bộ ảnh, 通知接力 Notification sync / Đồng bộ thông báo,
-  数据接力 Data sync / Đồng bộ dữ liệu, 便签接力/原子笔记接力 Notes sync / Đồng bộ ghi chú, 浏览器接力 Browser sync / Đồng bộ trình duyệt,
-  任务接力 Task sync / Đồng bộ tác vụ, 电话接力 Calls on PC / Nghe gọi trên máy tính, 互联接力 Cross-device handoff / Chuyển tiếp giữa
-  các thiết bị. Sentence case. Short labels stay short (sidebar, buttons).
+  "Cộng tác không giới hạn"). Sentence case. Short labels stay short (sidebar, buttons).
+- **Shared feature glossary** (Chinese → English / Vietnamese):
+
+  | Chinese | English | Vietnamese |
+  |---|---|---|
+  | 键鼠协同 | Keyboard & mouse sharing | Dùng chung bàn phím và chuột |
+  | 验证码接力 | Verification code sync | Đồng bộ mã xác minh |
+  | 多设备互联 | Multi-device connection | Kết nối nhiều thiết bị |
+  | 跨设备使用 | Cross-device features | Dùng giữa các thiết bị |
+  | 手机投屏 | Phone mirroring | Phản chiếu điện thoại |
+  | 远程电脑 | Remote PC | Điều khiển máy tính từ xa |
+  | 云连接 | Cloud connection | Kết nối qua đám mây |
+  | 摄像头共享 | Camera sharing | Dùng chung camera |
+  | 转文本 | Transcribe | Chuyển thành văn bản |
+  | 智能命名 | Auto-name | Tự đặt tên |
+  | 图片接力 | Photo sync | Đồng bộ ảnh |
+  | 通知接力 | Notification sync | Đồng bộ thông báo |
+  | 数据接力 | Data sync | Đồng bộ dữ liệu |
+  | 便签接力 / 原子笔记接力 | Notes sync | Đồng bộ ghi chú |
+  | 浏览器接力 | Browser sync | Đồng bộ trình duyệt |
+  | 任务接力 | Task sync | Đồng bộ tác vụ |
+  | 电话接力 | Calls on PC | Nghe gọi trên máy tính |
+  | 互联接力 | Cross-device handoff | Chuyển tiếp giữa các thiết bị |
+
 - **Vietnamese glossary** (keyed by Chinese): 笔记/便签 Ghi chú, 录音机 Ghi âm (short on purpose: "Trình ghi âm" is cut off in
   the sidebar), 日历 Lịch, 待办 Việc cần làm, 蓝心小V Trợ lý ảo BlueLM, 办公套件 Bộ công cụ vivo Office, 智能体 tác tử, 技能 Kỹ năng,
   频道/渠道 Kênh, 网关 cổng kết nối, 模型 mô hình, 积分/点数 điểm AI, 每天/每周/每月/每年 Hằng ngày/Hằng tuần/Hằng tháng/Hằng năm,
   AI洞察 Phân tích AI, 确定 Đồng ý, 确认 Xác nhận, 点击 Nhấp; brands unchanged.
 - **Large batches** (how Vietnamese was re-translated, then rewritten in functional style): batches of ~500 keys grouped
   by screen/file; one writer and one independent reviewer per batch (meaning vs. the Chinese, role style, placeholders,
-  glossary, length). Input per key: the Chinese
-  key, its catalog context, vivo's official Chinese → target pair where it exists (reference), the glossary, and the old
-  wording only as a wording/length hint. English is never shown. Then run `extract` again (0 untranslated, 0 placeholder
-  mismatches) and, for Vietnamese, `tools/audit-vi.js` (exit code 0: no Chinese left, no placeholder problem, no empty
-  value; review its soft findings: glossary slips, double spaces, very long or English-looking values).
+  glossary, length). Input per key: the Chinese key, its catalog context, vivo's official Chinese → target pair where it
+  exists (reference), the glossary, and the old wording only as a wording/length hint. English is never shown. Then run
+  `extract` again (0 untranslated, 0 placeholder mismatches) and, for Vietnamese, `tools/audit-vi.js` (exit code 0: no
+  Chinese left, no placeholder problem, no empty value; review its soft findings: glossary slips, double spaces, very
+  long or English-looking values).
 - Afterwards: `make-lang.js <locale>` and `make-zh.js`.
 
 ### 7.6 Updating the cloud-page table
 
 When a cloud window (§5) shows Chinese:
-1. Open the page in PC Suite so its bundles are cached, then run `tools/scan-cloud.js`: it decodes the cache (`f_*`
-   files and the gzip streams inside the `data_*` block files), rebuilds `+` / `.concat()` / template sentences as one
-   key with `{0}`…, and writes the units not yet in the table to `build/cloud-candidates.json`. Review them: skip SVG
+1. Sign in to PC Suite and open the page so its bundles are cached, then run `tools/scan-cloud.js`: it decodes the cache
+   (`f_*` files and the gzip streams inside the `data_*` block files), rebuilds `+` / `.concat()` / template sentences as
+   one key with `{0}`…, and writes the units not yet in the table to `build/cloud-candidates.json`. Review them: skip SVG
    ids, date formats, data compared in code, company names and licence numbers (36 such units are left out on purpose
    for the current site).
 2. Add the rows to the table in `webviewPreload.js` with `edit-master.js` (find the start of the table and insert;
    the find text must match the current marked build).
 3. `make-lang.js <locale> --extract-only` for every language, translate the new `""` keys from the Chinese (§7.5),
    then `make-lang.js <locale>` and `make-zh.js`.
+
+### 7.7 User documentation (README)
+
+- `README.md` (English) and `README.vi.md` (Vietnamese) are one document in two languages: the same sections in the same
+  order, the same tables and commands, and each links only to the other. Change both in the same edit.
+- Audience: end users, not maintainers. Plain, natural wording; say what each step does. Technical detail (markers,
+  dictionaries, patch format) belongs here, not in the README, apart from the short "How it works" and "Contributing"
+  sections.
+- Current section order: badges and intro → What gets translated → Quick start (Before you start: install PC Suite from
+  pc.vivo.com and sign in → run via `.cmd` → run via PowerShell → what happens next) → Screenshots (27 screens, original
+  Chinese next to the translation) → What stays untouched → Troubleshooting → Repository layout → Running tests → How it
+  works → Contributing → Credits → License. Credits names the original project and its MIT license; `LICENSE` keeps that
+  project's copyright line next to this one's.
+- Each README shows its own language's gallery from `img/<locale>/` next to `img/zh_CN/`. Every `img/` link must exist.
+- Keep these in step with the code: supported PC Suite / VClaw versions (badges), launcher names and menu keys, script
+  options, test counts, troubleshooting messages (quote the script's exact output text).
 
 ## 8. Verification checklist
 
@@ -534,39 +628,46 @@ When a cloud window (§5) shows Chinese:
 2. `tools/audit-vi.js` exits with 0.
 3. `Translate-PCSuite.ps1 -Language <locale> -BuildOnly -NoPause` → `N changes applied, 0 not found` for every
    archive, `Phone Mirroring ... language set to <code>` and `PC Mode ... language set to <code>` (`en-US` / `vi-VN`).
-4. `tests/run.js --all` green: unit, menu, E2E build (both languages, `0 not found`, no marker bytes, `IS_EXPORT` and
-   `build-config.json` untouched), E2E regen (`lang.js build` + `mkpatch.js` reproduce every committed patch, plus the
-   no-intermediary build: vi_VN rebuilt in a project copy without any en_US file gives the same patches). The E2E suites
-   need `backup\v<version>\` and the `build\zh_CN` archives from `make-lang.js`.
-5. Install (one UAC prompt, closes the running apps — **ask the user first**) and check on screen: Home; device page and
-   File manager (date groups); Notes; Calendar (month / week / year views, event and to-do dialogs, repeat list); Album;
-   Recorder; Settings (all tabs); BlueLM Copilot; Tools; the five cloud windows (Contacts, Browser, Spam blocking, Cloud
-   Drive, Find device); Remote PC; Phone Mirroring (title bar, settings menu; log line
-   `load translation :/translations/win/<code>.qm result:true`); PC Mode; VClaw (chat, Skills, Tasks, Files, Settings,
-   credits panel). Look for long Vietnamese in buttons, the sidebar and date fields. For a visual regression check,
-   repeat the 27 screens in `img/<locale>/` and compare them side by side; the README galleries use these files.
-   Take them with the window maximized on a 1920×1080 screen and capture each window with `PrintWindow`
+4. Tests, all on PC Suite's engine:
+
+   | Command | Covers | Count |
+   |---|---|---|
+   | `tests/run.js` | Unit: asar, jscheck, mkpatch/patcher, render, lang, i18next-bundle, repository integrity | 62 |
+   | `tests/run.js --e2e` | Script menu, plus full English and Vietnamese builds (`0 not found`, no marker bytes, `IS_EXPORT` and `build-config.json` untouched) | 13 |
+   | `tests/run.js --e2e-regen` | `lang.js build` + `mkpatch.js` reproduce every committed patch, plus the no-intermediary build: vi_VN rebuilt in a project copy without any en_US file gives the same patches | 7 |
+   | `tests/run.js --all` | Everything above | 82 |
+
+   The E2E suites need `backup\v<version>\` and the `build\zh_CN` archives (run `make-lang.js en_US` first); without a
+   backup they are skipped and only the 62 unit tests run. Update the counts here and in both READMEs when tests change.
+5. Install (one UAC prompt, closes the running apps — **ask the user first**) and check on screen, signed in with a phone
+   connected: Home; device page and File manager (date groups); Notes; Calendar (month / week / year views, event and
+   to-do dialogs, repeat list); Album; Recorder; Settings (all tabs); BlueLM Copilot; Tools; the five cloud windows
+   (Contacts, Browser, Spam blocking, Cloud Drive, Find device); Remote PC; Phone Mirroring (title bar, settings menu;
+   log line `load translation :/translations/win/<code>.qm result:true`); PC Mode; VClaw (chat, Skills, Tasks, Files,
+   Settings, credits panel). Look for long Vietnamese in buttons, the sidebar and date fields. Report what was not
+   checked on screen.
+6. Screenshots (visual regression and the README galleries): repeat the 27 screens of `img/<locale>/` and compare them
+   side by side. Take them with the window maximized on a 1920×1080 screen and capture each window with `PrintWindow`
    (`PW_RENDERFULLCONTENT`) rather than the screen, so overlays such as a screen-control border are not in the picture
    (the Remote PC window does not render through `PrintWindow`; capture the screen and crop to the window). Dialogs and
-   menus are cropped to their own box, like the Vietnamese set. Pixelate personal data (Remote PC device code, private
-   photo thumbnails in the File Manager, the phone screen in Phone Mirroring, account e-mail, PC name, user paths) before
-   committing pictures. Remote PC ignores synthetic clicks, so its Settings page has to be opened by hand. Report what
-   was not checked on screen.
-6. Mixed languages on one screen usually mean a forced language code is not marked (search the built JS for `"zh_CN"`
+   menus are cropped to their own box. Pixelate personal data (Remote PC device code, private photo thumbnails in the
+   File Manager, the phone screen in Phone Mirroring, account e-mail and nickname, PC name, user paths) before committing
+   pictures. Remote PC ignores synthetic clicks, so its Settings page has to be opened by hand.
+7. Mixed languages on one screen usually mean a forced language code is not marked (search the built JS for `"zh_CN"`
    near `getItem("currentLanguage")` or `new …({locale:`) or a locale chunk did not load. Chinese left in a UI text means
    an unmarked literal (`scan-cjk.js --candidates`) or an empty dictionary value.
-7. Logs: `%APPDATA%\pcsuite\log\framework_log\render\render-<date>.log` (`set currentLanguage:<locale>`).
+8. Logs: `%APPDATA%\pcsuite\log\framework_log\render\render-<date>.log` (`set currentLanguage:<locale>`).
    `%APPDATA%\pcsuite\config.ini` may be rewritten by the app; the patch does not depend on it.
-8. Documentation: when a change is visible to users (supported versions, a new language or launcher, test counts,
-   screenshots, troubleshooting), update `README.md` and `README.vi.md` together so they stay section-for-section
-   identical, and check that every `img/` link in both files exists.
+9. Documentation: when a change is visible to users, update `README.md` and `README.vi.md` together (§7.7) and check
+   that every `img/` link in both files exists.
 
 ## 9. Known limitations and intentional Chinese
 
-- Content from vivo servers (AI answers, notices, the vivo account page, BlueLM suggestions not in the built-in fallback
-  list) and the account nickname placeholder stay Chinese. The cloud service pages are the exception (§5): their known
-  texts are translated in the window; texts vivo adds later stay Chinese, and user data that happens to equal a table
-  key exactly (a folder named `图片`, a contact named `我`) is translated too. Folder names created by the phone stay as the phone names them.
+- Content from vivo servers (AI answers, notices, the vivo account sign-in and account pages, BlueLM suggestions not in
+  the built-in fallback list) and the account nickname placeholder stay Chinese. The cloud service pages are the
+  exception (§5): their known texts are translated in the window; texts vivo adds later stay Chinese, and user data that
+  happens to equal a table key exactly (a folder named `图片`, a contact named `我`) is translated too. Folder names
+  created by the phone stay as the phone names them.
 - Phone Mirroring and PC Mode use vivo's built-in translation for the language (§5) and English when the exe has none.
   Pictures with embedded Chinese text are unchanged.
 - A missing translation shows the original Chinese, never English.
@@ -602,10 +703,16 @@ When a cloud window (§5) shows Chinese:
   edit lists with a file-writing tool, then run `edit-master.js`.
 - **Build cache.** `make-lang.js` rebuilds `build\zh_CN\<archive>` only when the original or the master changed (hash
   stamp `<archive>.sha`); `edit-master.js` clears the stamp. Delete it by hand if you change `build\zh_CN` another way.
+- **Translated install, no backup.** A backup can only be taken from original files. If PC Suite was translated before
+  any backup existed (or `backup\` was deleted), reinstall PC Suite from pc.vivo.com and run the script again. The same
+  applies when the backup is partial (a tracked file missing from `backup\v<version>\`) and PC Suite is translated.
 - **Hashed VClaw bundle names** appear as full paths in `localeFixes`; update them with every VClaw release.
 - **File locks on Windows.** Close an archive (`A.close()`) before renaming or overwriting it.
-- **ES modules.** `vm.Script` cannot compile `import`/`export`; use `tools/jscheck.js` (acorn module parse).
+- **ES modules.** `vm.Script` cannot compile `import`/`export` or top-level `await`; use `tools/jscheck.js` (acorn
+  module parse).
 - **Minified variable names** change between releases; anchor `find` strings on literals and property names, not on
   single-letter variables, where possible.
 - **Running app.** The installer closes `pcsuite`, `vivocontrol`, `vivoScreen`, `PCMode`, `pc_toast` and `VClaw` before
   copying; an archive in use cannot be replaced.
+- **Large files and git.** `git add .` is safe only because `.gitignore` excludes `backup/`, `build/`, `*.asar` and
+  `*.exe`; never weaken those rules without the user's decision.
