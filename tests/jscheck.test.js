@@ -20,6 +20,11 @@ module.exports = () => runSuite('jscheck.js', [
     assert.strictEqual(jscheck.checkJs(src, 'esm.js'), null);
   }],
 
+  ['ES module whose first module-only syntax is top-level await returns null', () => {
+    jscheck.setAcorn(loadAcorn());
+    assert.strictEqual(jscheck.checkJs('await foo(); export const x = 1;', 'tla.js'), null);
+  }],
+
   ['invalid ES module returns syntax error', () => {
     jscheck.setAcorn(loadAcorn());
     const err = jscheck.checkJs('import { a } from ; export const b = 1;', 'bad-esm.js');

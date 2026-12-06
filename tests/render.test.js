@@ -116,6 +116,26 @@ module.exports = () => {
       assert.ok(r.errors.length > 0);
     }],
 
+    ['parenthesised operands in a leading run keep balanced parentheses', () => {
+      const M = '﷐', d = { '{$1}项': '{$1} items' };
+      const cases = [
+        ['x=(a+b)+c+"' + M + '项"', { a: 1, b: 2, c: 3 }, '6 items'],
+        ['x=1+(a?2:3)+"' + M + '项"', { a: true }, '3 items'],
+        ['x=(a?1:2)+3+"' + M + '项"', { a: true }, '4 items'],
+      ];
+      for (const [src, ctx, want] of cases) assert.strictEqual(vm.runInNewContext(out(src, d) + ';x', ctx), want, src);
+    }],
+
+    ['reordered sequence-expression operand stays one IIFE argument', () => {
+      const s = out('x=`﷐${(a(),b())}和${c()}`', { '{$1}和{$2}': '{$2} and {$1}' });
+      assert.strictEqual(vm.runInNewContext(s + ';x', { a: () => 'A', b: () => 'B', c: () => 'C' }), 'C and B');
+    }],
+
+    ['{$0} in a translation is reported, not a crash', () => {
+      const r = render('x="﷐删除"+n', { '删除{$1}': 'Delete {$0}' });
+      assert.ok(r.errors.some(e => e.includes('{$0}')));
+    }],
+
     ['collectUnits lists every key', () => {
       const keys = R.collectUnits('a("﷐保存");b=`﷐删除${n}项`;c=("x"===t?"﷐明":"﷐昨")+"天";d="﷐zh_CN"', { acorn }).map(u => u.key + ':' + u.kind);
       assert.deepStrictEqual(keys, ['保存:str', '删除{$1}项:str', '明天:str', '昨天:str', 'zh_CN:code']);
