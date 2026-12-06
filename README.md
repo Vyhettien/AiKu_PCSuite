@@ -222,13 +222,13 @@ All tests execute on PC Suite's bundled Electron runtime (`ELECTRON_RUN_AS_NODE=
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = 1
 & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tools/make-lang.js en_US   # run once to prepare build/zh_CN for E2E tests
-& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js                # fast unit tests (58 tests)
+& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js                # fast unit tests (62 tests)
 & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --e2e          # menu + full English and Vietnamese builds (13 tests)
 & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --e2e-regen    # rebuild every patch and compare (7 tests)
-& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --all          # run the full suite
+& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --all          # run the full suite (82 tests)
 ```
 
-End-to-end tests depend on vivo's original files in `backup\v<version>\` (created automatically on the script's first run, including `-BuildOnly`) and the marked Chinese build in `build\zh_CN\` (created by `tools/make-lang.js`). Without a backup folder, only the 58 unit tests run (`58/58` passed on PC Suite 7.0.6).
+End-to-end tests depend on vivo's original files in `backup\v<version>\` (created automatically on the script's first run, including `-BuildOnly`) and the marked Chinese build in `build\zh_CN\` (created by `tools/make-lang.js`). Without a backup folder, only the 62 unit tests run (`62/62` passed on PC Suite 7.0.6).
 
 ## How it works under the hood
 
@@ -238,17 +238,25 @@ Every build tool runs on PC Suite's bundled Electron runtime—no external Node.
 
 Every archive patch hunk records its offset plus 60 characters of surrounding context on both sides. After a vivo update, the patcher searches for that context again; anything it cannot place reliably is skipped, and any modified JavaScript file that fails a syntax check automatically reverts to the original so the app always launches.
 
-## Contributing & credits
+## Contributing
 
-Quick workflow for adding or updating a language:
+To add a language or update one:
 
-1. Create `translations/<locale>/language.json` and run `tools/make-lang.js <locale> --extract-only` to generate `strings.json`.
-2. Translate directly from the Chinese keys in `translations/<locale>/strings.json` (never from another language), then run `tools/make-lang.js <locale>` to build `patches/<locale>/`, `tools/make-zh.js` to update `translations/zh_CN/strings.json`, and `tests/run.js` to verify.
+1. Create `translations/<locale>/language.json`, then run `tools/make-lang.js <locale> --extract-only`. It creates `strings.json` with every Chinese text as a key.
+2. Translate each entry of `translations/<locale>/strings.json` straight from its Chinese key, never from another language.
+3. Run `tools/make-lang.js <locale>` to build the installable patches in `patches/<locale>/`, then `tools/make-zh.js` to update `translations/zh_CN/strings.json`.
+4. Run `tests/run.js` to check the result.
 
-Full technical instructions, conventions, and verification steps live in [AGENTS.md](AGENTS.md).
+Technical details, wording rules and the full checklist are in [AGENTS.md](AGENTS.md).
 
-Originally based on [Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation](https://github.com/Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation) (PC Suite 7.0.5), then updated for 7.0.6, expanded with Vietnamese, VClaw, PC Mode, and cloud windows, and rebuilt so every language translates straight from Chinese.
+## Credits
+
+This project started from [Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation](https://github.com/Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation), an English translation of PC Suite 7.0.5 released under the MIT license. Since then it has been:
+
+- updated for PC Suite 7.0.6;
+- extended with Vietnamese, and with VClaw, PC Mode and the cloud service windows;
+- rebuilt so that every language is translated straight from vivo's Chinese text.
 
 ## License & disclaimer
 
-The scripts, tools, and translation dictionaries are released under the MIT license (see [LICENSE](LICENSE)). vivo PC Suite and VClaw belong to vivo; this repository contains none of their files. This is an unofficial community project and is not affiliated with vivo.
+The scripts, tools and translation dictionaries are released under the MIT license: see [LICENSE](LICENSE), which also keeps the original project's copyright notice. vivo PC Suite and VClaw are vivo's property, and this repository contains none of their files. This is an unofficial community project, not affiliated with vivo.
