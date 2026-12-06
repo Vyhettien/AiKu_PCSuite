@@ -71,7 +71,8 @@ function Stop-Script($msg) {
 # Windows PowerShell's ConvertFrom-Json rejects such keys, and this script does not need the map: drop it before parsing.
 function Read-LanguageJson([string]$file) {
   $raw = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8)
-  $raw = [regex]::Replace($raw, '"codes"\s*:\s*\{[^{}]*\}\s*,?', '')
+  # also drop the comma before it when "codes" is the last property ({..., "codes": {...}}): 5.1 rejects ", }"
+  $raw = [regex]::Replace($raw, '"codes"\s*:\s*\{[^{}]*\}\s*,|,\s*"codes"\s*:\s*\{[^{}]*\}|"codes"\s*:\s*\{[^{}]*\}', '')
   return ($raw | ConvertFrom-Json)
 }
 
@@ -324,6 +325,12 @@ if ($needBaseBackup) {
   $state = (Invoke-Node @((Join-Path $Root 'tools\check.js'), $Files[0].path)).out.Trim()
   if ($state -eq 'translated' -and -not (Test-Path (Join-Path $Backup 'app.asar'))) {
     Stop-Script "The installed files are already translated but there is no original backup for $Version. Reinstall PC Suite, then run this again."
+  }
+  # translated install, partial backup: the installed copies of the missing files may be translated too, and the backup
+  # must only ever hold vivo's originals, so copy nothing
+  if ($state -eq 'translated') {
+    $missing = @($Files | Where-Object { -not $_.check -and (Test-Path $_.path) -and -not (Test-Path (Join-Path $Backup $_.name)) } | ForEach-Object { $_.name })
+    Stop-Script "The installed files are already translated and $BackupName has no original of: $($missing -join ', '). Reinstall PC Suite, then run this again."
   }
   New-Item -ItemType Directory -Force $Backup | Out-Null
   foreach ($f in ($Files | Where-Object { -not $_.check })) {
