@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, '..');
 const ARCHIVES = Object.fromEntries(Object.entries(require('./archives')).map(([n, a]) => [n, a.patch]));
 
 const args = process.argv.slice(2);
-const locale = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--backup');
+const locale = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--backup');
 const extractOnly = args.includes('--extract-only'), prune = args.includes('--prune');
 let backup = args.includes('--backup') ? path.resolve(args[args.indexOf('--backup') + 1]) : null;
 if (!locale || locale === 'zh_CN') { console.error('usage: make-lang.js <locale> [--extract-only] [--prune] [--backup <folder>]   (zh_CN is the hand-made master: edit it with edit-master.js)'); process.exit(2); }
@@ -70,7 +70,6 @@ for (const n of have) {
   const r = JSON.parse(rep);
   for (const p of r.localeFixesSeen || []) fixesSeen.add(p);
   if (r.markersLeft || r.keysNotInOriginal) { console.error('  ERROR: ' + n + ': markersLeft ' + r.markersLeft + ', keysNotInOriginal ' + r.keysNotInOriginal); bad++; }
-  console.log('  patch: ' + node('mkpatch.js', path.join(backup, n), path.join(outDir, n), path.join(patchDir, ARCHIVES[n] + '.patch.json'), 'PC Suite ' + locale + ' patch'));
 }
 // a localeFixes path no archive matched is stale (e.g. a VClaw bundle renamed by an update): vivo's text would come back
 if (have.length === Object.keys(ARCHIVES).length) {
@@ -78,7 +77,11 @@ if (have.length === Object.keys(ARCHIVES).length) {
   const stale = (conf.localeFixes || []).filter(p => !fixesSeen.has(p));
   if (stale.length) { console.error('  ERROR: localeFixes paths that match nothing: ' + stale.join('; ')); bad++; }
 }
+// patches/<locale> is what Translate-PCSuite.ps1 installs: leave it untouched when the build has errors
+if (bad) { console.error('not writing ' + patchDir + ': fix the errors above first'); process.exit(1); }
+for (const n of have) {
+  console.log(locale + ' ' + n + ' patch: ' + node('mkpatch.js', path.join(backup, n), path.join(outDir, n), path.join(patchDir, ARCHIVES[n] + '.patch.json'), 'PC Suite ' + locale + ' patch'));
+}
 // 5. metadata for Translate-PCSuite.ps1
 fs.copyFileSync(path.join(langDir, 'language.json'), path.join(patchDir, 'language.json'));
 console.log('done: ' + patchDir);
-if (bad) process.exit(1);

@@ -155,15 +155,18 @@ function itemOf(n) {
 function plusSentence(root) {
   // flatten the left spine of the + chain (a+b+c parses as ((a+b)+c)); a + child on the right was parenthesised in the
   // source and stays one operand
-  const rights = [];
+  const rights = [], spine = [];
   let n = root;
-  while (n.type === 'BinaryExpression' && n.operator === '+') { rights.push(n.right); n = n.left; }
+  while (n.type === 'BinaryExpression' && n.operator === '+') { spine.push(n); rights.push(n.right); n = n.left; }
   const ops = [n, ...rights.reverse()];
+  spine.reverse();                               // spine[k] is the + node that spans ops[0..k+1]
   const items = ops.map(itemOf);
   const f = items.findIndex(x => x.t !== 'op');
   if (f < 0) return null;
   if (f > 1) {                                   // leading non-text run: a+1+"项" -> one operand (a+1)
-    const g = { t: 'op', s: items[0].s, e: items[f - 1].e, node: null, group: true };
+    // take the range of the + node that spans the run, not ops[0].start..ops[f-1].end: acorn leaves the parentheses
+    // of a parenthesised operand outside the operand's own range, so (a?1:2)+3 would be cut to a?1:2)+3
+    const g = { t: 'op', s: spine[f - 2].start, e: spine[f - 2].end, node: null, group: true };
     items.splice(0, f, g);
   }
   if (!items.some(x => (x.t === 'str' && startsMarked(x.value)) || x.t === 'var')) return null;
@@ -325,7 +328,7 @@ function renderSource(src, opts) {
     let iife = false;
     vals.forEach((x, k) => {
       const seq = [...x.value.matchAll(PH)].map(m => +m[1] - 1);
-      for (const n of seq) if (n >= ops.length) errors.push('placeholder {$' + (n + 1) + '} not in ' + variants[k].key);
+      for (const n of seq) if (n < 0 || n >= ops.length) errors.push('placeholder {$' + (n + 1) + '} not in ' + variants[k].key);
       const same = seq.length === variants[k].seq.length && seq.every((n, j) => n === variants[k].seq[j]);
       if (!same && effects.some((f, j) => f && (seq.includes(j) || variants[k].seq.includes(j)))) iife = true;
     });
@@ -340,7 +343,9 @@ function renderSource(src, opts) {
         : '(' + tests[level] + '?' + nest(level + 1, c) + ':' + nest(level + 1, c | (1 << level)) + ')';
       body = nest(0, 0);
     } else body = renderOne(vals[0].value);
-    if (iife) body = '((' + params.join(',') + ')=>' + body + ')(' + ops.map((o, j) => emit(o.s, o.e)).join(',') + ')';
+    // an operand with a top-level comma ((a(),b())) must stay one argument
+    const arg = o => (o.node && o.node.type === 'SequenceExpression' ? '(' + emit(o.s, o.e) + ')' : emit(o.s, o.e));
+    if (iife) body = '((' + params.join(',') + ')=>' + body + ')(' + ops.map(arg).join(',') + ')';
     // Minified code glues keywords to strings (return"..."): a value that now starts or ends with an operand
     // would merge into one identifier (returne+"..."), so keep a space there.
     if (u.s > 0 && /[\w$]/.test(src[u.s - 1]) && /^[\w$]/.test(body)) body = ' ' + body;
@@ -360,7 +365,7 @@ function shape(u, value, opText, ops) {
   for (const m of value.matchAll(PH)) {
     segs.push({ text: value.slice(last, m.index) });
     const j = +m[1] - 1;
-    let s = j < ops.length ? opText(j) : 'undefined';
+    let s = j >= 0 && j < ops.length ? opText(j) : 'undefined';
     const f = m[2];
     if (f) { if (!FILTERS[f]) throw new Error('unknown filter |' + f); s = FILTERS[f](paren(s, ops[j])); }
     segs.push({ op: s, raw: !!f, j });

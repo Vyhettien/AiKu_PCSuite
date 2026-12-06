@@ -13,7 +13,8 @@ function getAcorn() {
 function checkJs(src, name) {
   try { new vm.Script(src, { filename: name }); return null; }
   catch (e) {
-    if (!/\b(import|export)\b/.test(e.message) && !/Cannot use import|import\.meta/.test(e.message)) return e.message;
+    // module-only syntax: import/export, import.meta, top-level await ("...top level bodies of modules")
+    if (!/\b(import|export)\b/.test(e.message) && !/Cannot use import|import\.meta|top level bodies of modules/.test(e.message)) return e.message;
     const a = getAcorn();
     if (!a) return 'ES module, acorn not found: ' + e.message;
     try { a.parse(src, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true }); return null; }

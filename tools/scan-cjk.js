@@ -48,10 +48,12 @@ if (args[0] === '--candidates') {
         const q = src[t.start - (t.type.label === 'template' ? 1 : 0)];
         // edit-master matches raw source text: use the literal as written (escapes kept) and never cut it short
         const isTpl = t.type.label === 'template';
-        const lit = src.slice(t.start - (isTpl ? 1 : 0), t.end);
+        // a template token starts after its backtick, so take the context from before the backtick (else it is doubled)
+        const litStart = t.start - (isTpl ? 1 : 0);
+        const lit = src.slice(litStart, t.end);
         const raw = isTpl ? src.slice(t.start, t.end) : src.slice(t.start + 1, t.end - 1);
         res.push({ archive: name, file: p, text: v.slice(0, 200), likelyUi: !protectedSpot && known(core), protected: protectedSpot,
-          edit: { file: p, find: before.slice(-24) + lit, mark: [raw], count: 1 } });
+          edit: { file: p, find: src.slice(Math.max(0, litStart - 24), litStart) + lit, mark: [raw], count: 1 } });
       }
     }
     a.close();
