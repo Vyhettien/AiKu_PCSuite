@@ -222,13 +222,13 @@ Toàn bộ bài kiểm thử chạy trực tiếp trên nền tảng Electron s�
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = 1
 & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tools/make-lang.js en_US   # chạy một lần để chuẩn bị build/zh_CN cho test E2E
-& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js                # kiểm thử đơn vị (58 bài test, chạy nhanh)
+& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js                # kiểm thử đơn vị (62 bài test, chạy nhanh)
 & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --e2e          # menu + build đầy đủ tiếng Anh và tiếng Việt (13 bài test)
 & "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --e2e-regen    # dựng lại toàn bộ bản vá và đối chiếu (7 bài test)
-& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --all          # chạy toàn bộ
+& "C:\Program Files (x86)\pcsuite\pcsuite.exe" tests/run.js --all          # chạy toàn bộ (82 bài test)
 ```
 
-Nhóm test end-to-end cần bộ tệp gốc của vivo trong `backup\v<phiên bản>\` (tự tạo ở lần chạy script đầu tiên, kể cả khi dùng `-BuildOnly`) và bản tiếng Trung đánh dấu trong `build\zh_CN\` (tạo bởi `tools/make-lang.js`). Nếu chưa có thư mục sao lưu, bộ kiểm thử chỉ chạy phần test đơn vị (`58/58` đạt trên PC Suite 7.0.6).
+Nhóm test end-to-end cần bộ tệp gốc của vivo trong `backup\v<phiên bản>\` (tự tạo ở lần chạy script đầu tiên, kể cả khi dùng `-BuildOnly`) và bản tiếng Trung đánh dấu trong `build\zh_CN\` (tạo bởi `tools/make-lang.js`). Nếu chưa có thư mục sao lưu, bộ kiểm thử chỉ chạy phần test đơn vị (`62/62` đạt trên PC Suite 7.0.6).
 
 ## Cơ chế hoạt động
 
@@ -238,17 +238,25 @@ Toàn bộ công cụ dựng bản vá chạy bằng nhân Electron đi kèm s�
 
 Mỗi mảnh vá trong tệp `.patch.json` lưu kèm vị trí gốc cùng 60 ký tự ngữ cảnh ở hai đầu. Khi vivo phát hành bản cập nhật mới, trình vá sẽ tự dò lại đoạn ngữ cảnh đó; vị trí nào không khớp chắc chắn sẽ được bỏ qua, và bất kỳ tệp JavaScript nào phát sinh lỗi cú pháp sau khi sửa đều tự động hoàn nguyên về bản gốc để ứng dụng luôn khởi động bình thường.
 
-## Đóng góp & ghi công
+## Đóng góp
 
-Quy trình tóm tắt khi thêm hoặc cập nhật ngôn ngữ mới:
+Để thêm một ngôn ngữ hoặc cập nhật ngôn ngữ có sẵn:
 
-1. Tạo `translations/<locale>/language.json` và chạy `tools/make-lang.js <locale> --extract-only` để sinh tệp `strings.json`.
-2. Dịch trực tiếp từ các khóa tiếng Trung trong `translations/<locale>/strings.json` (không dịch gián tiếp qua ngôn ngữ khác), sau đó chạy `tools/make-lang.js <locale>` để tạo bản vá trong `patches/<locale>/`, `tools/make-zh.js` để cập nhật `translations/zh_CN/strings.json`, và `tests/run.js` để kiểm tra lại.
+1. Tạo `translations/<locale>/language.json`, rồi chạy `tools/make-lang.js <locale> --extract-only`. Lệnh này tạo `strings.json` với mỗi câu tiếng Trung là một khóa.
+2. Dịch từng mục trong `translations/<locale>/strings.json` thẳng từ khóa tiếng Trung, không dịch qua ngôn ngữ khác.
+3. Chạy `tools/make-lang.js <locale>` để tạo bản vá cài đặt trong `patches/<locale>/`, rồi chạy `tools/make-zh.js` để cập nhật `translations/zh_CN/strings.json`.
+4. Chạy `tests/run.js` để kiểm tra kết quả.
 
-Chi tiết kỹ thuật, quy ước thuật ngữ và các bước kiểm tra đầy đủ được ghi trong [AGENTS.md](AGENTS.md).
+Chi tiết kỹ thuật, quy tắc dùng từ và danh sách kiểm tra đầy đủ có trong [AGENTS.md](AGENTS.md).
 
-Dự án phát triển từ nền tảng [Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation](https://github.com/Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation) (PC Suite 7.0.5), sau đó được cập nhật cho bản 7.0.6, mở rộng thêm tiếng Việt, VClaw, Chế độ PC cùng các cửa sổ đám mây, và làm lại kiến trúc để mọi ngôn ngữ đều dịch thẳng từ tiếng Trung.
+## Ghi công
+
+Dự án bắt đầu từ [Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation](https://github.com/Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation), bản dịch tiếng Anh cho PC Suite 7.0.5, phát hành theo giấy phép MIT. Từ đó đến nay, dự án đã:
+
+- cập nhật cho PC Suite 7.0.6;
+- thêm tiếng Việt, cùng VClaw, Chế độ PC và các cửa sổ dịch vụ đám mây;
+- làm lại toàn bộ để mọi ngôn ngữ đều dịch thẳng từ văn bản tiếng Trung của vivo.
 
 ## Giấy phép & tuyên bố miễn trừ
 
-Các script, công cụ và tệp từ điển được phát hành theo giấy phép MIT (xem [LICENSE](LICENSE)). vivo PC Suite và VClaw thuộc quyền sở hữu của vivo; kho lưu trữ này không chứa bất kỳ tệp nào của hãng. Đây là dự án cộng đồng không chính thức và không liên kết với vivo.
+Các script, công cụ và tệp từ điển được phát hành theo giấy phép MIT: xem [LICENSE](LICENSE), trong đó vẫn giữ dòng bản quyền của dự án gốc. vivo PC Suite và VClaw thuộc quyền sở hữu của vivo, và kho này không chứa tệp nào của hãng. Đây là dự án cộng đồng không chính thức, không liên kết với vivo.
