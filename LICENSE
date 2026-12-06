@@ -1,6 +1,7 @@
 MIT License
 
-Copyright (c) 2026 AiKu_PCSuite contributors
+Copyright (c) 2026 Vyhettien
+Copyright (c) 2026 vivo-pcsuite-english contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -20,5 +21,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-vivo PC Suite is the property of vivo. This license covers only the scripts,
-tools and translation texts in this repository.
+This project started from the MIT-licensed project
+https://github.com/Lordlorio/Vivo-PC-Suite-PC-Companion-Suite-Chinese-Version-English-Translation
+(copyright vivo-pcsuite-english contributors); its notice is kept above.
+
+vivo PC Suite and VClaw are the property of vivo. This license covers only the
+scripts, tools and translation texts in this repository.
